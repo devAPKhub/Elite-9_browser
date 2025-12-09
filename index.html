@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="bn">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Delicious Browser — PWA-ready</title>
+  <meta name="theme-color" content="#071427" />
+  <link rel="manifest" href="/manifest.json">
+  <style>
+    :root{--bg1:#0f172a;--radius:12px}
+    *{box-sizing:border-box}html,body{height:100%;margin:0;font-family:Inter,system-ui,Arial;color:#e6eef8;background:linear-gradient(180deg,#071024,#0b1930);padding:16px}
+    .topbar{display:flex;align-items:center;gap:12px}
+    .logo{width:44px;height:44px;border-radius:10px;display:grid;place-items:center;background:linear-gradient(135deg,#7c3aed,#f97316)}
+    .address-row{display:flex;gap:8px;align-items:center;margin-top:12px}
+    .btn{background:rgba(255,255,255,0.04);padding:8px;border-radius:10px;border:1px solid rgba(255,255,255,0.03);cursor:pointer}
+    .url-input{flex:1;padding:12px;border-radius:12px;border:none;background:rgba(255,255,255,0.02);color:inherit}
+    .tabs{display:flex;gap:8px;margin-top:12px;overflow:auto}
+    .tab{padding:8px 12px;border-radius:999px;background:rgba(255,255,255,0.02);min-width:140px}
+    .layout{display:flex;gap:12px;margin-top:12px}
+    .browser{flex:1;border-radius:12px;overflow:hidden;border:1px solid rgba(255,255,255,0.03);background:linear-gradient(180deg,rgba(255,255,255,0.01),transparent)}
+    .viewport{height:60vh}
+    iframe{width:100%;height:100%;border:0}
+    .muted{opacity:0.7}
+    @media(max-width:900px){.layout{flex-direction:column}}
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="logo">🍭</div>
+    <div>
+      <div style="font-weight:700">Delicious — Browser (PWA-ready)</div>
+      <div class="muted">Installable: Add to Home Screen</div>
+    </div>
+    <div style="margin-left:auto" id="a2hsContainer"></div>
+  </div>
+
+  <div class="address-row">
+    <button class="btn" id="backBtn">◀</button>
+    <button class="btn" id="forwardBtn">▶</button>
+    <button class="btn" id="reloadBtn">⟳</button>
+    <input id="urlInput" class="url-input" placeholder="Type URL or `search: your query`" />
+    <button class="btn" id="goBtn">Go</button>
+  </div>
+
+  <div class="tabs" id="tabs"></div>
+
+  <div class="layout">
+    <div class="browser">
+      <div class="viewport" id="viewport"></div>
+    </div>
+  </div>
+
+  <script>
+    // সাবধানতা: অনেক সাইট iframe-এ লোড হতে দেয় না (X-Frame-Options/CSP) — তাই সার্চকে নতুন ট্যাবে খুলে দেওয়া হয়েছে।
+    const DEFAULT_HOME = 'https://example.com';
+    const viewport = document.getElementById('viewport');
+    const urlInput = document.getElementById('urlInput');
+    const goBtn = document.getElementById('goBtn');
+    const tabsEl = document.getElementById('tabs');
+    const backBtn = document.getElementById('backBtn');
+    const forwardBtn = document.getElementById('forwardBtn');
+    const reloadBtn = document.getElementById('reloadBtn');
+
+    let tabs = [];
+    let activeTabId = null;
+
+    function normalizeUrl(raw){
+      raw = (raw||'').trim();
+      if(!raw) return {type:'url', url: DEFAULT_HOME};
+      if(/^search:\s*/i.test(raw)){
+        const q = encodeURIComponent(raw.replace(/^search:\s*/i,''));
+        return {type:'search', url: 'https://duckduckgo.com/?q=' + q};
+      }
+      if(/^https?:\/\//i.test(raw)) return {type:'url', url: raw};
+      if(raw.includes('.') && !raw.includes(' ')) return {type:'url', url: 'https://' + raw};
+      return {type:'search', url: 'https://duckduckgo.com/?q=' + encodeURIComponent(raw)};
+    }
+
+    function createTab(urlObj, activate=true){
+      const id = 'tab_'+Math.random().toString(36).slice(2,9);
+      const tab = {id, urlObj};
+      tabs.push(tab);
+      if(activate) activeTabId = id;
+      renderTabs(); renderIframes();
+    }
+
+    function renderTabs(){
+      tabsEl.innerHTML = '';
+      tabs.forEach(t=>{
+        const el = document.createElement('div'); el.className='tab' + (t.id===activeTabId?' active':'');
+        el.textContent = (t.urlObj.type==='search')?('Search'):(t.urlObj.url.replace(/^https?:\/\//,''));
+        el.addEventListener('click', ()=>{ activeTabId = t.id; renderIframes(); renderTabs(); });
+        tabsEl.appendChild(el);
+      });
+    }
+
+    function renderIframes(){
+      viewport.innerHTML = '';
+      const t = tabs.find(x=>x.id===activeTabId);
+      if(!t){ viewport.innerHTML = '<div style="padding:16px" class="muted">No tab</div>'; return; }
+      if(t.urlObj.type === 'search'){
+        window.open(t.urlObj.url, '_blank');
+        const msg = document.createElement('div'); msg.style.padding='20px'; msg.innerHTML = '<div style=\"font-weight:700\">Search opened in a new tab</div><div class=\"muted\">Some search engines prevent being embedded. Results opened separately.</div>';
+        viewport.appendChild(msg);
+        return;
+      }
+      const iframe = document.createElement('iframe'); iframe.src = t.urlObj.url;
+      iframe.addEventListener('error', ()=>{ const m=document.createElement('div'); m.textContent='Failed to load (may be blocked from embedding)'; viewport.appendChild(m);} );
+      viewport.appendChild(iframe);
+    }
+
+    goBtn.addEventListener('click', ()=>{ const parsed = normalizeUrl(urlInput.value); createTab(parsed,true); });
+    urlInput.addEventListener('keydown', e=>{ if(e.key==='Enter') goBtn.click(); });
+
+    backBtn.addEventListener('click', ()=>{ alert('Back: cross-origin iframe history is restricted — supported only for same-origin frames.'); });
+    forwardBtn.addEventListener('click', ()=>{ alert('Forward: cross-origin iframe history is restricted.'); });
+    reloadBtn.addEventListener('click', ()=>{ const f = viewport.querySelector('iframe'); if(f) f.src = f.src; });
+
+    // initial tab
+    createTab({type:'url', url:DEFAULT_HOME});
+
+    // Register service worker for PWA
+    if('serviceWorker' in navigator){
+      navigator.serviceWorker.register('/sw.js').then(()=>console.log('SW registered')).catch(e=>console.warn('SW failed',e));
+    }
+
+    // A2HS (Add to Home Screen) prompt handling
+    let deferredPrompt;
+    const a2hsContainer = document.getElementById('a2hsContainer');
+    window.addEventListener('beforeinstallprompt', (e)=>{
+      e.preventDefault(); deferredPrompt = e;
+      const btn = document.createElement('button'); btn.className='btn'; btn.textContent='Install App';
+      btn.addEventListener('click', async ()=>{ deferredPrompt.prompt(); await deferredPrompt.userChoice; deferredPrompt = null; btn.remove(); });
+      a2hsContainer.appendChild(btn);
+    });
+
+  </script>
+</body>
+</html>
